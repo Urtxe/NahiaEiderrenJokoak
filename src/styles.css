@@ -1361,3 +1361,18 @@ body {
     font-size: 2.6rem;
   }
 }
+
+.multiplication-tabs { justify-content: flex-start; margin: 14px 0; }
+.multiplication-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.multiplication-mode { display: grid; gap: 8px; text-align: left; background: white; color: #51436e; border-radius: 20px; padding: 20px; box-shadow: 0 6px 18px #47366717; }
+.multiplication-mode span { font-size: 2rem; }
+.multiplication-mode strong { font-size: 1.2rem; }
+.multiplication-mode small { color: #706782; }
+.multiplication-back { margin: 8px 0; }
+.multiplication-table { max-width: 440px; margin: auto; background: white; padding: 18px; border-radius: 22px; }
+.multiplication-line { display: flex; align-items: center; gap: 12px; margin: 8px 0; min-height: 44px; color: #51436e; font-weight: 800; font-size: 1.3rem; }
+.multiplication-line label { min-width: 95px; }
+.multiplication-line input, .multiplication-entry input { width: 90px; border: 2px solid #b5a7d6; border-radius: 12px; padding: 8px; text-align: center; font: inherit; color: #51436e; background: white; }
+.multiplication-line input:disabled { background: #f3eff9; }
+.multiplication-line.completed input { background: #d9f3dc; }
+.multiplication-entry { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
