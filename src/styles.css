@@ -1376,3 +1376,7 @@ body {
 .multiplication-line input:disabled { background: #f3eff9; }
 .multiplication-line.completed input { background: #d9f3dc; }
 .multiplication-entry { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+
+.multiplication-line.incorrect input { background: #ffe0e4; border-color: #c94458; color: #842334; }
+.multiplication-line.incorrect span { color: #b52e44; }
+.multiplication-review { text-align: center; padding: 18px; color: #51436e; }

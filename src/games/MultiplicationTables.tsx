@@ -39,54 +39,98 @@ function finish(correct: number, total: number, onComplete: Props['onComplete'])
   onComplete({ game: 'multiplication', score: correct, correct, total, stars: calculateStars(correct, total) });
 }
 
-function FillTable({ table, lang, onComplete }: Props & { table: number }) {
-  const [answers, setAnswers] = useState<string[]>(Array(10).fill(''));
-  const [row, setRow] = useState(0);
-  const [mistake, setMistake] = useState(false);
-  const [correct, setCorrect] = useState(0);
-  const [error, setError] = useState(false);
-  const inputs = useRef<(HTMLInputElement | null)[]>([]);
-  useEffect(() => { inputs.current[row]?.focus(); }, [row]);
-  const check = () => {
-    if (!answers[row].trim()) return;
-    if (Number(answers[row]) !== table * (row + 1)) { setMistake(true); setError(true); inputs.current[row]?.select(); return; }
-    const score = correct + (mistake ? 0 : 1);
-    setCorrect(score); setMistake(false); setError(false);
-    if (row === 9) { setRow(10); finish(score, 10, onComplete); }
-    else setRow(row + 1);
+function useCorrectionRound(total: number, onComplete: Props['onComplete']) {
+  const [phase, setPhase] = useState<'first' | 'review' | 'retry'>('first');
+  const [queue, setQueue] = useState(() => range(0, total));
+  const [cursor, setCursor] = useState(0);
+  const [results, setResults] = useState<boolean[]>([]);
+  const [missed, setMissed] = useState<number[]>([]);
+  const record = (ok: boolean) => {
+    const index = queue[cursor];
+    const nextMissed = ok ? missed : [...missed, index];
+    const nextResults = phase === 'first' ? [...results, ok] : results;
+    if (phase === 'first') setResults(nextResults);
+    if (cursor + 1 < queue.length) {
+      setMissed(nextMissed);
+      setCursor(cursor + 1);
+    } else if (nextMissed.length) {
+      setMissed(nextMissed);
+      setPhase('review');
+    } else {
+      finish(nextResults.filter(Boolean).length, total, onComplete);
+    }
   };
+  const retry = () => {
+    setQueue(missed);
+    setCursor(0);
+    setMissed([]);
+    setPhase('retry');
+  };
+  return { phase, index: queue[cursor], cursor, queue, results, record, retry, missed };
+}
+
+function ReviewPrompt({ lang, count, retry }: { lang: Language; count: number; retry: () => void }) {
+  return <div className="multiplication-review" role="status">
+    <h3>{lang === 'eu' ? 'Zuzendu akatsak' : 'Corrige los errores'}</h3>
+    <p>{lang === 'eu' ? `${count} biderketa berriro egin behar dituzu.` : `Tienes que repetir ${count} multiplicaciones.`}</p>
+    <button className="primary" onClick={retry}>{lang === 'eu' ? 'Zuzendu akatsak' : 'Corregir errores'} →</button>
+  </div>;
+}
+
+function FillTable({ table, lang, onComplete }: Props & { table: number }) {
+  const round = useCorrectionRound(10, onComplete);
+  const [answers, setAnswers] = useState<string[]>(Array(10).fill(''));
+  const [marked, setMarked] = useState<Record<number, boolean>>({});
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const { phase, index } = round;
+  useEffect(() => { if (phase !== 'review') inputs.current[index]?.focus(); }, [index, phase]);
+  const check = () => {
+    if (!answers[index].trim()) return;
+    const ok = Number(answers[index]) === table * (index + 1);
+    setMarked(old => ({ ...old, [index]: ok }));
+    round.record(ok);
+  };
+  const retry = () => {
+    const wrong = new Set(round.missed);
+    setAnswers(old => old.map((value, i) => wrong.has(i) ? '' : value));
+    setMarked(old => Object.fromEntries(Object.entries(old).filter(([i]) => !wrong.has(Number(i)))));
+    round.retry();
+  };
+  const visible = phase === 'retry' ? round.queue : range(0, 10);
   return <div className="multiplication-table">
-    {range(1, 10).map((n, i) => <form key={n} className={`multiplication-line ${i < row ? 'completed' : ''}`} onSubmit={e => { e.preventDefault(); if (i === row) check(); }}>
-      <label htmlFor={`product-${n}`}>{table} × {n} =</label>
-      <input id={`product-${n}`} ref={el => { inputs.current[i] = el; }} inputMode="numeric" pattern="[0-9]*" autoComplete="off" disabled={i !== row} value={answers[i]} onChange={e => { const value = e.target.value.replace(/\D/g, '').slice(0, 3); setAnswers(old => old.map((v, j) => j === i ? value : v)); setError(false); }} />
-      {i < row && <span aria-label={lang === 'eu' ? 'Zuzena' : 'Correcto'}>✓</span>}
-      {i === row && <button className="primary" type="submit" disabled={!answers[i]}>✓</button>}
-    </form>)}
-    <p role="status">{error ? (lang === 'eu' ? 'Saiatu berriro!' : '¡Inténtalo de nuevo!') : ''}</p>
+    {phase === 'review' && <ReviewPrompt lang={lang} count={round.missed.length} retry={retry} />}
+    {visible.map(i => {
+      const current = phase !== 'review' && i === index;
+      return <form key={i} className={`multiplication-line ${marked[i] === true ? 'completed' : marked[i] === false ? 'incorrect' : ''}`} onSubmit={e => { e.preventDefault(); if (current) check(); }}>
+        <label htmlFor={`product-${i}`}>{table} × {i + 1} =</label>
+        <input id={`product-${i}`} ref={el => { inputs.current[i] = el; }} inputMode="numeric" pattern="[0-9]*" autoComplete="off" disabled={!current} aria-invalid={marked[i] === false || undefined} value={answers[i]} onChange={e => { const value = e.target.value.replace(/\D/g, '').slice(0, 3); setAnswers(old => old.map((v, j) => j === i ? value : v)); }} />
+        {current ? <button className="primary" type="submit" disabled={!answers[i]} aria-label={lang === 'eu' ? 'Erantzuna bidali' : 'Enviar respuesta'}>→</button>
+          : marked[i] !== undefined && <span aria-label={marked[i] ? (lang === 'eu' ? 'Zuzena' : 'Correcto') : (lang === 'eu' ? 'Okerra' : 'Incorrecto')}>{marked[i] ? '✓' : '✗'}</span>}
+      </form>;
+    })}
   </div>;
 }
 
 function Questions({ group, mode, lang, onComplete }: Props & { group: Group; mode: Exclude<Mode, 'fill'> }) {
   const { advancing, showFeedback } = useAnswerFeedback();
   const [questions] = useState(() => shuffle(range(group, 5).flatMap(a => range(1, 10).map(b => ({ a, b })))).slice(0, 10).map(q => ({ ...q, options: numberChoices(q.a * q.b).options })));
-  const [index, setIndex] = useState(0);
+  const round = useCorrectionRound(questions.length, onComplete);
   const [value, setValue] = useState('');
-  const [mistake, setMistake] = useState(false);
-  const [correct, setCorrect] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (!advancing) input.current?.focus(); }, [index, advancing]);
-  const q = questions[index];
+  useEffect(() => { if (!advancing && round.phase !== 'review') input.current?.focus(); }, [round.index, round.phase, advancing]);
+  const q = questions[round.index];
   const check = (answer: number) => {
     if (advancing) return;
-    if (answer !== q.a * q.b) { setMistake(true); showFeedback(false, lang === 'eu' ? 'Kalkulatu berriro lasai.' : 'Vuelve a calcular con calma.'); return; }
-    const score = correct + (mistake ? 0 : 1);
-    showFeedback(true, undefined, () => {
-      if (index === questions.length - 1) finish(score, questions.length, onComplete);
-      else { setIndex(index + 1); setValue(''); setMistake(false); setCorrect(score); }
+    const ok = answer === q.a * q.b;
+    showFeedback(ok, ok ? undefined : (lang === 'eu' ? 'Erantzun okerra.' : 'Respuesta incorrecta.'), () => {
+      setValue('');
+      round.record(ok);
     });
   };
+  if (round.phase === 'review') return <ReviewPrompt lang={lang} count={round.missed.length} retry={round.retry} />;
   return <div className="math-board">
-    <span className="counter">{index + 1} / {questions.length}</span>
+    <span className="counter">{round.cursor + 1} / {round.queue.length}</span>
+    {round.phase === 'retry' && <p>{lang === 'eu' ? 'Zuzendu akatsak' : 'Corrige los errores'}</p>}
     <div className="math-question">{q.a} × {q.b} = <span>?</span></div>
     {mode === 'choose' ? <div className="answers">{q.options.map(n => <button className="answer" key={n} disabled={advancing} onClick={() => check(n)}>{n}</button>)}</div>
       : <form className="multiplication-entry" onSubmit={e => { e.preventDefault(); if (value) check(Number(value)); }}>
